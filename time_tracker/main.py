@@ -45,10 +45,8 @@ class TimerCard(ctk.CTkFrame):
             font=("Arial", 14, "bold"),
             anchor="w",
         )
-        self.label_name.pack(side="left", padx=10, fill="x", expand=True)
 
         self.time_frame = ctk.CTkFrame(self, fg_color="transparent")
-        self.time_frame.pack(side="left", padx=10)
 
         self.label_time = ctk.CTkLabel(
             self.time_frame, text="0.00 min", font=("Courier New", 18, "bold")
@@ -70,7 +68,6 @@ class TimerCard(ctk.CTkFrame):
             command=self.toggle_timer,
             width=60,
         )
-        self.btn_toggle.pack(side="left", padx=5)
 
         self.btn_reset = ctk.CTkButton(
             self,
@@ -79,17 +76,23 @@ class TimerCard(ctk.CTkFrame):
             width=60,
             fg_color="darkred",
         )
-        self.btn_reset.pack(side="left", padx=5)
 
         self.btn_remove = ctk.CTkButton(
             self,
-            text="✕",
+            text="×",
             command=self.remove_client,
             width=28,
             fg_color="transparent",
             hover_color="darkred",
         )
-        self.btn_remove.pack(side="left", padx=(0, 5))
+
+        # Pack the fixed controls first so a long client name is what gets
+        # clipped, never the buttons.
+        self.btn_remove.pack(side="right", padx=(0, 5))
+        self.btn_reset.pack(side="right", padx=5)
+        self.btn_toggle.pack(side="right", padx=5)
+        self.time_frame.pack(side="right", padx=10)
+        self.label_name.pack(side="left", padx=10, fill="x", expand=True)
 
         self.update_display()
 
@@ -113,10 +116,14 @@ class TimerCard(ctk.CTkFrame):
         if messagebox.askyesno(
             "Remove client",
             f"Remove {self.client_label}? Its timer will be cleared.",
-            parent=self,
+            default=messagebox.NO,
+            parent=self.winfo_toplevel(),
         ):
             self.db.delete_client(self.client_id)
-            self.on_remove()
+            # Rebuild after CTkButton's 100 ms click animation has run, so it
+            # never fires on the destroyed button.
+            self.pack_forget()
+            self.winfo_toplevel().after(200, self.on_remove)
 
     def _cancel_tick(self):
         if self._tick_id is not None:
