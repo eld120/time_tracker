@@ -1,4 +1,5 @@
 import sys
+from tkinter import messagebox
 from typing import Any, cast
 
 import customtkinter as ctk
@@ -28,24 +29,24 @@ ICON_ICO = ASSETS_DIR / "icon.ico"
 
 
 class TimerCard(ctk.CTkFrame):
-    def __init__(self, master, timer_data, db_manager, on_update):
+    def __init__(self, master, timer_data, db_manager, on_remove):
         super().__init__(master)
         self.timer_id = timer_data["id"]
         self.client_id = timer_data["client_id"]
+        self.client_label = f"{timer_data['client_name']} ({timer_data['client_tag']})"
         self.db = db_manager
-        self.on_update = on_update
+        self.on_remove = on_remove
         self.is_running = timer_data["start_timestamp"] is not None
+        self._tick_id = None
 
         self.label_name = ctk.CTkLabel(
             self,
-            text=f"{timer_data['client_name']} ({timer_data['client_tag']})",
+            text=self.client_label,
             font=("Arial", 14, "bold"),
             anchor="w",
         )
-        self.label_name.pack(side="left", padx=10, fill="x", expand=True)
 
         self.time_frame = ctk.CTkFrame(self, fg_color="transparent")
-        self.time_frame.pack(side="left", padx=10)
 
         self.label_time = ctk.CTkLabel(
             self.time_frame, text="0.00 min", font=("Courier New", 18, "bold")
@@ -67,7 +68,6 @@ class TimerCard(ctk.CTkFrame):
             command=self.toggle_timer,
             width=60,
         )
-        self.btn_toggle.pack(side="left", padx=5)
 
         self.btn_reset = ctk.CTkButton(
             self,
@@ -76,37 +76,70 @@ class TimerCard(ctk.CTkFrame):
             width=60,
             fg_color="darkred",
         )
-        self.btn_reset.pack(side="left", padx=5)
 
-        self._icon_ref = None
+        self.btn_remove = ctk.CTkButton(
+            self,
+            text="×",
+            command=self.remove_client,
+            width=28,
+            fg_color="transparent",
+            hover_color="darkred",
+        )
+
+        # Pack the fixed controls first so a long client name is what gets
+        # clipped, never the buttons.
+        self.btn_remove.pack(side="right", padx=(0, 5))
+        self.btn_reset.pack(side="right", padx=5)
+        self.btn_toggle.pack(side="right", padx=5)
+        self.time_frame.pack(side="right", padx=10)
+        self.label_name.pack(side="left", padx=10, fill="x", expand=True)
+
+        self.update_display()
+
+    def _set_running(self, running):
+        self.is_running = running
+        self.btn_toggle.configure(text="Stop" if running else "Start")
         self.update_display()
 
     def toggle_timer(self):
         if self.is_running:
             self.db.stop_timer(self.timer_id)
-            self.is_running = False
-            self.btn_toggle.configure(text="Start")
         else:
             self.db.start_timer(self.timer_id)
-            self.is_running = True
-            self.btn_toggle.configure(text="Stop")
-            self.update_display()
-
-        self.on_update()
+        self._set_running(not self.is_running)
 
     def reset_timer(self):
         self.db.reset_timer(self.timer_id)
-        self.is_running = False
-        self.btn_toggle.configure(text="Start")
-        self.update_display()
-        self.on_update()
+        self._set_running(False)
+
+    def remove_client(self):
+        if messagebox.askyesno(
+            "Remove client",
+            f"Remove {self.client_label}? Its timer will be cleared.",
+            default=messagebox.NO,
+            parent=self.winfo_toplevel(),
+        ):
+            self.db.delete_client(self.client_id)
+            self._cancel_tick()
+            self.pack_forget()
+            self.on_remove(self)
+
+    def _cancel_tick(self):
+        if self._tick_id is not None:
+            self.after_cancel(self._tick_id)
+            self._tick_id = None
 
     def update_display(self):
-        total_min = self.db.get_total_minutes(self.client_id)
+        self._cancel_tick()
+        total_min = self.db.get_total_minutes(self.timer_id)
         self.label_time.configure(text=f"{total_min:.2f} min")
         self.label_hours.configure(text=f"{total_min / 60.0:.2f} hours")
         if self.is_running:
-            self.after(1000, self.update_display)
+            self._tick_id = self.after(1000, self.update_display)
+
+    def destroy(self):
+        self._cancel_tick()
+        super().destroy()
 
 
 class TimeTrackerApp(ctk.CTk):
@@ -140,35 +173,6 @@ class TimeTrackerApp(ctk.CTk):
             command=self.add_client,
         )
         self.btn_add.pack(side="left", padx=5)
-
-        self.sub_frame = ctk.CTkFrame(self)
-        self.sub_frame.pack(pady=10, padx=20, fill="x")
-
-        self.label_sub = ctk.CTkLabel(self.sub_frame, text="Log Subcontractor Time:")
-        self.label_sub.pack(side="left", padx=5)
-
-        self.client_var = ctk.StringVar(value="Select Client")
-        self.client_option = ctk.CTkOptionMenu(
-            self.sub_frame,
-            variable=self.client_var,
-            values=["Select Client"],
-        )
-        self.client_option.pack(side="left", padx=5)
-
-        self.entry_sub = ctk.CTkEntry(
-            self.sub_frame,
-            placeholder_text="Minutes",
-            width=100,
-        )
-        self.entry_sub.pack(side="left", padx=5)
-
-        self.btn_sub = ctk.CTkButton(
-            self.sub_frame,
-            text="Log",
-            command=self.log_sub_time,
-            width=60,
-        )
-        self.btn_sub.pack(side="left", padx=5)
 
         self.scroll_frame = ctk.CTkScrollableFrame(self, label_text="Active Timers")
         self.scroll_frame.pack(pady=20, padx=20, fill="both", expand=True)
@@ -213,43 +217,19 @@ class TimeTrackerApp(ctk.CTk):
         self.entry_tag.delete(0, "end")
         self.refresh_timers()
 
-    def log_sub_time(self):
-        selected = self.client_var.get()
-        if selected == "Select Client":
-            return
-
-        try:
-            minutes = float(self.entry_sub.get())
-        except ValueError:
-            return
-
-        tag = selected.rsplit("(", 1)[-1].rstrip(")")
-        clients = self.db.get_clients()
-        client = next((item for item in clients if item["tag"] == tag), None)
-        if client is None:
-            return
-
-        self.db.log_time(client["id"], minutes, "subcontractor")
-        self.entry_sub.delete(0, "end")
-        self.refresh_timers()
+    def remove_card(self, card):
+        self.timer_cards.remove(card)
+        # Destroy after CTkButton's 100 ms click animation has run, so it never
+        # fires on a destroyed button. Other cards are left untouched.
+        self.after(200, card.destroy)
 
     def refresh_timers(self):
-        clients = self.db.get_clients()
-        client_options = [f"{c['name']} ({c['tag']})" for c in clients]
-        if client_options:
-            self.client_option.configure(values=client_options)
-            if self.client_var.get() not in client_options:
-                self.client_var.set(client_options[0])
-        else:
-            self.client_option.configure(values=["Select Client"])
-            self.client_var.set("Select Client")
-
         for card in self.timer_cards:
             card.destroy()
         self.timer_cards = []
 
         for timer in self.db.get_timers():
-            card = TimerCard(self.scroll_frame, timer, self.db, lambda: None)
+            card = TimerCard(self.scroll_frame, timer, self.db, self.remove_card)
             card.pack(pady=10, padx=10, fill="x")
             self.timer_cards.append(card)
 

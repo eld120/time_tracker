@@ -47,12 +47,6 @@ class DBManager:
         finally:
             conn.close()
 
-    def get_clients(self):
-        with self._get_conn() as conn:
-            return [
-                dict(row) for row in conn.execute("SELECT * FROM clients").fetchall()
-            ]
-
     def add_client(self, name, tag):
         try:
             with self._get_conn() as conn:
@@ -67,9 +61,10 @@ class DBManager:
 
     def get_timers(self):
         query = """
-        SELECT t.*, c.name as client_name, c.tag as client_tag 
+        SELECT t.*, c.name as client_name, c.tag as client_tag
         FROM timers t
         JOIN clients c ON t.client_id = c.id
+        ORDER BY t.id
         """
         with self._get_conn() as conn:
             return [dict(row) for row in conn.execute(query).fetchall()]
@@ -104,30 +99,22 @@ class DBManager:
                 (timer_id,),
             )
 
-    def log_time(self, client_id, duration_minutes, entry_type="self"):
+    def delete_client(self, client_id):
         with self._get_conn() as conn:
-            conn.execute(
-                "INSERT INTO logs (client_id, duration_minutes, entry_type) VALUES (?, ?, ?)",
-                (client_id, duration_minutes, entry_type),
-            )
+            conn.execute("DELETE FROM timers WHERE client_id = ?", (client_id,))
+            conn.execute("DELETE FROM clients WHERE id = ?", (client_id,))
 
-    def get_total_minutes(self, client_id):
+    def get_total_minutes(self, timer_id):
         with self._get_conn() as conn:
-            # Current session minutes + logged minutes
             timer = conn.execute(
-                "SELECT start_timestamp, accumulated_seconds FROM timers WHERE client_id = ?",
-                (client_id,),
+                "SELECT start_timestamp, accumulated_seconds FROM timers WHERE id = ?",
+                (timer_id,),
             ).fetchone()
-            logs_sum = (
-                conn.execute(
-                    "SELECT SUM(duration_minutes) FROM logs WHERE client_id = ?",
-                    (client_id,),
-                ).fetchone()[0]
-                or 0
-            )
 
-            acc_sec = timer["accumulated_seconds"] if timer else 0
-            if timer and timer["start_timestamp"]:
-                acc_sec += time.time() - timer["start_timestamp"]
+        if timer is None:
+            return 0.0
 
-            return (acc_sec / 60.0) + logs_sum
+        seconds = timer["accumulated_seconds"] or 0
+        if timer["start_timestamp"]:
+            seconds += time.time() - timer["start_timestamp"]
+        return seconds / 60.0
