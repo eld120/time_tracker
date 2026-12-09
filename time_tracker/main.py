@@ -120,10 +120,9 @@ class TimerCard(ctk.CTkFrame):
             parent=self.winfo_toplevel(),
         ):
             self.db.delete_client(self.client_id)
-            # Rebuild after CTkButton's 100 ms click animation has run, so it
-            # never fires on the destroyed button.
+            self._cancel_tick()
             self.pack_forget()
-            self.winfo_toplevel().after(200, self.on_remove)
+            self.on_remove(self)
 
     def _cancel_tick(self):
         if self._tick_id is not None:
@@ -218,13 +217,19 @@ class TimeTrackerApp(ctk.CTk):
         self.entry_tag.delete(0, "end")
         self.refresh_timers()
 
+    def remove_card(self, card):
+        self.timer_cards.remove(card)
+        # Destroy after CTkButton's 100 ms click animation has run, so it never
+        # fires on a destroyed button. Other cards are left untouched.
+        self.after(200, card.destroy)
+
     def refresh_timers(self):
         for card in self.timer_cards:
             card.destroy()
         self.timer_cards = []
 
         for timer in self.db.get_timers():
-            card = TimerCard(self.scroll_frame, timer, self.db, self.refresh_timers)
+            card = TimerCard(self.scroll_frame, timer, self.db, self.remove_card)
             card.pack(pady=10, padx=10, fill="x")
             self.timer_cards.append(card)
 
