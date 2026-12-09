@@ -11,12 +11,3 @@ CREATE TABLE IF NOT EXISTS timers (
     accumulated_seconds REAL DEFAULT 0,
     FOREIGN KEY(client_id) REFERENCES clients(id)
 );
-
-CREATE TABLE IF NOT EXISTS logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    client_id INTEGER NOT NULL,
-    duration_minutes REAL NOT NULL,
-    entry_type TEXT CHECK(entry_type IN ('self', 'subcontractor')),
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(client_id) REFERENCES clients(id)
-);

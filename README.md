@@ -53,4 +53,4 @@ uv run ty check time_tracker tests app.py scripts
 - timer state is stored in your user data directory as `storage.db`
 - set `TIME_TRACKER_DATA_DIR` if you want to override that location
 - totals are tracked from timestamps plus accumulated seconds to avoid drift
-- subcontractor minutes are added manually through the UI
+- the ✕ on a timer card deletes that client and its timer after a confirmation
